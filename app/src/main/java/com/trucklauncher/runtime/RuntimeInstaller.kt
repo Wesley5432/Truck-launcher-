@@ -23,7 +23,7 @@ class RuntimeInstaller(private val target: File) {
     /** [onProgress] recebe os bytes compactados lidos até agora. */
     fun install(input: InputStream, onProgress: (Long, String) -> Unit): Result<Int> = runCatching {
         val temp = File(target.parentFile, target.name + ".new")
-        temp.deleteRecursively()
+        com.trucklauncher.SafeFiles.deleteTree(temp)
         temp.mkdirs()
         val base = temp.canonicalPath + File.separator
         var files = 0
@@ -58,7 +58,7 @@ class RuntimeInstaller(private val target: File) {
             }
         }
         // Só troca o ambiente antigo depois que o novo foi extraído inteiro.
-        target.deleteRecursively()
+        com.trucklauncher.SafeFiles.deleteTree(target)
         check(temp.renameTo(target)) { "Não foi possível finalizar a instalação." }
         onProgress(counting.count, "Concluído")
         files

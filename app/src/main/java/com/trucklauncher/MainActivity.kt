@@ -77,6 +77,7 @@ class MainActivity : Activity() {
         column.addView(title("4. Ambiente Windows"))
         runtimeText = body("").also(column::addView)
         column.addView(action("Instalar ambiente Windows (arquivo .tar.xz)") { pickRuntimePackage() })
+        column.addView(action("Recriar Windows interno") { confirmResetPrefix() })
 
         column.addView(title("5. Ajustes e controles"))
         profileText = body("").also(column::addView)
@@ -222,6 +223,24 @@ class MainActivity : Activity() {
                     }
             }
         }.start()
+    }
+
+    private fun confirmResetPrefix() {
+        AlertDialog.Builder(this)
+            .setMessage("Apagar e recriar o Windows interno na próxima vez que o jogo abrir?\n\n" +
+                "Use se ele ficou incompleto ou com erro. Seus saves e perfis em " +
+                "${runtime.documentsDir.path} NÃO são apagados.")
+            .setPositiveButton("Recriar") { _, _ ->
+                val rm = runtime
+                Thread {
+                    GameSession.stop(applicationContext)
+                    GameSession.killLeftovers(applicationContext, rm)
+                    val r = runCatching { rm.resetPrefix() }
+                    AppLog.write(this, "Windows interno apagado: ${r.exceptionOrNull()?.message ?: "ok"}")
+                    runOnUiThread { refresh(); message(r.fold({ "Pronto. Ele será recriado ao tocar em Iniciar jogo." }, { "Erro: ${it.message}" })) }
+                }.start()
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun openLogs() = startActivity(Intent(this, LogsActivity::class.java))

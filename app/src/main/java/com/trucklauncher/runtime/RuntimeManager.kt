@@ -80,6 +80,10 @@ class RuntimeManager(private val context: Context, private val profile: Performa
         "TMPDIR" to "/tmp",
         "DISPLAY" to ":0",
         "WINEPREFIX" to "/home/xuser/.wine",
+        // Sob o Box64 o Wine se acha em /usr/bin (onde está o box64) e procura as DLLs em
+        // /usr/lib/wine. Indicamos o lugar certo (e prepare() cria um atalho por garantia).
+        "WINELOADER" to "/opt/wine/bin/wine",
+        "WINEDLLPATH" to "/opt/wine/lib/wine",
         "WINEDEBUG" to "fixme-all",          // só erros do Wine (fixme é ruído)
         "WINEDLLOVERRIDES" to "d3d11,dxgi=n,b;winemenubuilder.exe=d",
         "WINEESYNC" to "0",
@@ -150,6 +154,8 @@ class RuntimeManager(private val context: Context, private val profile: Performa
                 " xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us\" }; };'" +
                 " | /usr/bin/xkbcomp -w 0 -xkm - /tmp/teste.xkm && ls -l /tmp/teste.xkm"), fakeRoot = true), 30L),
             Triple("Box64", command(listOf(box64, "--version")), 20L),
+            Triple("Pastas do Wine", command(listOf("/bin/sh", "-c",
+                "ls -ld /usr/lib/wine /opt/wine/lib/wine/*; ls /opt/wine/lib/wine/x86_64-windows | grep -c dll")), 20L),
             Triple("Wine (via Box64)", command(listOf(box64, wine, "--version")), 120L),
             Triple("GPU (Turnip)", command(listOf("/bin/sh", "-c",
                 "cat $turnipIcd; ls -l /dev/kgsl-3d0")), 20L),
@@ -196,6 +202,9 @@ class RuntimeManager(private val context: Context, private val profile: Performa
 
     val prefixReady get() = File(winePrefix, "system.reg").isFile
 
+    /** Apaga o Windows interno (os saves ficam em [documentsDir] e não são tocados). */
+    fun resetPrefix() = com.trucklauncher.SafeFiles.deleteTree(winePrefix)
+
     /** Copia as DLLs do DXVK para o system32 do prefixo (DirectX 11 → Vulkan). */
     fun installDxvk() {
         val system32 = File(winePrefix, "drive_c/windows/system32")
@@ -214,13 +223,18 @@ class RuntimeManager(private val context: Context, private val profile: Performa
         listOf("/tmp", framebufferDir, "/tmp/.X11-unix").forEach { guest(it).apply { mkdirs(); setWritable(true, false) } }
         // Versões antigas guardavam o Windows interno dentro do ambiente: move para fora.
         if (!winePrefix.exists() && File(oldPrefix, "system.reg").isFile) {
-            if (!oldPrefix.renameTo(winePrefix)) oldPrefix.copyRecursively(winePrefix)
+            // Só move (rápido e seguro); se não der, cria um Windows interno novo.
+            oldPrefix.renameTo(winePrefix)
         }
         winePrefix.mkdirs()
         guest("/home/xuser/.wine").mkdirs()          // pontos de montagem
         guest("/home/xuser/Documents").mkdirs()
         guest(dxvkConf).apply { parentFile?.mkdirs(); writeText(profile.dxvkConf()) }
         logDir.mkdirs()
+        val wineLibLink = guest("/usr/lib/wine").toPath()
+        if (!java.nio.file.Files.exists(wineLibLink, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            android.system.Os.symlink("/opt/wine/lib/wine", wineLibLink.toString())
+        }
         linkDocuments()
     }
 
@@ -237,9 +251,9 @@ class RuntimeManager(private val context: Context, private val profile: Performa
             docs.delete()
         } else if (docs.isDirectory) {
             // Arquivo que já existe no destino é mantido (nunca sobrescreve um save).
-            val copied = docs.copyRecursively(documentsDir, overwrite = false) { _, _ -> OnErrorAction.SKIP }
-            if (!copied) return                                  // na dúvida, não apaga nada
-            docs.deleteRecursively()
+            val copied = runCatching { com.trucklauncher.SafeFiles.copyTree(docs, documentsDir) }
+            if (copied.isFailure) return                         // na dúvida, não apaga nada
+            com.trucklauncher.SafeFiles.deleteTree(docs)
         }
         android.system.Os.symlink("/home/xuser/Documents", docs.path)
     }
