@@ -195,7 +195,11 @@ class MainActivity : Activity() {
             "Na primeira vez o Wine cria o \"Windows\" interno e pode levar alguns minutos.")
             .setCancelable(false).show()
         Thread {
-            val result = runCatching { GameSession.start(applicationContext, rm, gameDir, width, height) }
+            val result = runCatching {
+                GameSession.start(applicationContext, rm, gameDir, width, height) { status ->
+                    runOnUiThread { wait.setMessage(status) }
+                }
+            }
             runOnUiThread {
                 wait.dismiss()
                 result.onSuccess { startActivity(Intent(this, GameActivity::class.java)) }

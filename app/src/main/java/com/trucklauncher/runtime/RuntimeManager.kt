@@ -112,6 +112,24 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
 
     fun killWineCommand() = command(listOf(box64, wineserver, "-k"))
 
+    /** Cria/atualiza o "Windows" interno (pasta do prefixo do Wine). */
+    fun wineBootCommand() = command(listOf(box64, wine, "wineboot", "-u"))
+
+    val prefixReady get() = File(winePrefix, "system.reg").isFile
+
+    /** Copia as DLLs do DXVK para o system32 do prefixo (DirectX 11 → Vulkan). */
+    fun installDxvk() {
+        val system32 = File(winePrefix, "drive_c/windows/system32")
+        check(system32.isDirectory) { "Prefixo do Wine sem system32." }
+        listOf("d3d11.dll", "dxgi.dll", "d3d10core.dll").forEach { name ->
+            val src = File(guest("/opt/dxvk/x64"), name)
+            val dst = File(system32, name)
+            if (src.isFile && (dst.length() != src.length() || java.nio.file.Files.isSymbolicLink(dst.toPath()))) {
+                dst.delete(); src.copyTo(dst)
+            }
+        }
+    }
+
     /** Prepara pastas e arquivos de configuração antes de abrir o jogo. */
     fun prepare() {
         listOf("/tmp", framebufferDir, "/tmp/.X11-unix").forEach { guest(it).apply { mkdirs(); setWritable(true, false) } }

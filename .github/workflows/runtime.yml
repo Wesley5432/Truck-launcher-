@@ -1,0 +1,59 @@
+name: Montar ambiente Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesa_ref:
+        description: "Versão do Mesa/Turnip (vazio = última estável; 'main' = mais nova, suporta GPUs recentes)"
+        required: false
+        default: ""
+      box64_ref:
+        description: "Versão do Box64 (vazio = última)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04-arm   # ARM64 nativo: compila sem emulação
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Escolher versões
+        run: |
+          MESA_REF="${{ inputs.mesa_ref }}"
+          if [ -z "$MESA_REF" ]; then
+            MESA_REF=$(git ls-remote --tags --refs https://gitlab.freedesktop.org/mesa/mesa.git 'mesa-*' \
+              | awk -F/ '{print $3}' | grep -E '^mesa-[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          fi
+          BOX64_REF="${{ inputs.box64_ref }}"
+          [ -n "$BOX64_REF" ] || BOX64_REF=$(gh api repos/ptitSeb/box64/releases/latest --jq .tag_name)
+          WINE_URL=$(gh api repos/Kron4ek/Wine-Builds/releases/latest --jq '.assets[].browser_download_url' \
+            | grep -E '/wine-[0-9.]+(-rc[0-9]+)?-amd64-wow64\.tar\.xz$' | head -1)
+          DXVK_URL=$(gh api repos/doitsujin/dxvk/releases/latest --jq '.assets[].browser_download_url' \
+            | grep -E '/dxvk-[0-9.]+\.tar\.gz$' | head -1)
+          for v in MESA_REF BOX64_REF WINE_URL DXVK_URL; do
+            [ -n "${!v}" ] || { echo "Não achei $v"; exit 1; }
+            echo "$v=${!v}" | tee -a "$GITHUB_ENV"
+          done
+
+      - name: Compilar Box64 e Turnip e montar a raiz Linux
+        run: |
+          docker build --target rootfs -t trucklauncher-rootfs \
+            --build-arg MESA_REF="$MESA_REF" --build-arg BOX64_REF="$BOX64_REF" runtime/
+
+      - name: Juntar Wine, DXVK e PRoot e compactar
+        run: runtime/assemble.sh trucklauncher-rootfs TruckLauncher-ambiente.tar.xz
+
+      - name: Publicar como Release
+        run: |
+          TAG="ambiente-${{ github.run_number }}"
+          gh release create "$TAG" TruckLauncher-ambiente.tar.xz \
+            --title "Ambiente Windows #${{ github.run_number }}" \
+            --notes "Box64 $BOX64_REF · $MESA_REF (Turnip/KGSL) · $(basename "$WINE_URL") · $(basename "$DXVK_URL")
+          Baixe o .tar.xz no celular e use **Instalar ambiente Windows** no app."

@@ -2,6 +2,7 @@ package com.trucklauncher.runtime
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Uma partida: inicia a tela virtual (Xvfb) e depois o jogo (Box64 + Wine),
@@ -17,7 +18,10 @@ object GameSession {
 
     val running get() = game?.isAlive == true
 
-    fun start(context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int) {
+    fun start(
+        context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int,
+        onStatus: (String) -> Unit = {},
+    ) {
         stop(context)
         check(rm.status().ready) { "Ambiente Windows incompleto:\n${rm.status().describe()}" }
         check(File(gameDir, "bin/win_x64/eurotrucks2.exe").isFile) { "Jogo não encontrado em ${gameDir.path}" }
@@ -25,6 +29,7 @@ object GameSession {
         rm.framebufferFile.delete()
         this.width = width; this.height = height; runtime = rm
 
+        onStatus("Iniciando a tela virtual…")
         xvfb = spawn(context, rm, rm.xvfbCommand(width, height), File(rm.logDir, "xvfb.log"))
         // Espera a tela virtual ficar pronta (arquivo do framebuffer criado).
         val deadline = System.currentTimeMillis() + 15_000
@@ -34,6 +39,16 @@ object GameSession {
             Thread.sleep(100)
         }
         Thread.sleep(300) // tempo para o Xvfb abrir o socket
+
+        if (!rm.prefixReady) {
+            onStatus("Criando o Windows interno (só na primeira vez, pode levar alguns minutos)…")
+            val boot = spawn(context, rm, rm.wineBootCommand(), File(rm.logDir, "wineboot.log"))
+            check(boot.waitFor(15, TimeUnit.MINUTES)) { "Criação do Windows interno demorou demais. Veja logs/wineboot.log" }
+            check(rm.prefixReady) { "Falha ao criar o Windows interno. Veja logs/wineboot.log" }
+        }
+        onStatus("Instalando DXVK…")
+        rm.installDxvk()
+        onStatus("Abrindo o jogo…")
         game = spawn(context, rm, rm.gameCommand(gameDir), File(rm.logDir, "jogo.log"))
     }
 
