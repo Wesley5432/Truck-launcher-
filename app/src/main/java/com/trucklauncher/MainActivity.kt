@@ -201,7 +201,10 @@ class MainActivity : Activity() {
         val rm = runtime
         val wait = AlertDialog.Builder(this).setMessage("Abrindo a tela virtual e o jogo…\n" +
             "Na primeira vez o Wine cria o \"Windows\" interno e pode levar alguns minutos.")
-            .setCancelable(false).show()
+            .setCancelable(false)
+            // Abre os registros por cima; a abertura continua rodando por trás.
+            .setNeutralButton("Ver registros") { _, _ -> openLogs() }
+            .show()
         Thread {
             val result = runCatching {
                 GameSession.start(applicationContext, rm, gameDir, width, height) { status ->

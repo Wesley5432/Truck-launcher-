@@ -30,7 +30,7 @@ object GameSession {
         rm.prepare()
         this.width = width; this.height = height; runtime = rm
         try {
-            launch(context, rm, gameDir, width, height, report)
+            launch(context, rm, gameDir, width, height, report, onStatus)
         } catch (e: Throwable) {
             // Não deixa Xvfb/Wine pela metade rodando: a próxima tentativa começaria travada.
             stop(context)
@@ -54,7 +54,7 @@ object GameSession {
 
     private fun launch(
         context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int,
-        report: (String) -> Unit,
+        report: (String) -> Unit, onStatus: (String) -> Unit,
     ) {
         report("Iniciando a tela virtual…")
         xvfb = spawn(context, rm, rm.xvfbCommand(width, height), File(rm.logDir, "xvfb.log"))
@@ -70,7 +70,30 @@ object GameSession {
         if (!rm.prefixReady) {
             report("Criando o Windows interno (só na primeira vez, pode levar alguns minutos)…")
             val boot = spawn(context, rm, rm.wineBootCommand(), File(rm.logDir, "wineboot.log"))
-            check(boot.waitFor(15, TimeUnit.MINUTES)) { "Criação do Windows interno demorou demais. Veja logs/wineboot.log" }
+            val begin = System.currentTimeMillis()
+            var readySince = 0L
+            while (true) {
+                val elapsed = (System.currentTimeMillis() - begin) / 1000
+                if (!boot.isAlive) break
+                // O Windows interno pode ficar pronto enquanto algum processo do Wine
+                // continua aberto; nesse caso, espera 30 s e segue em frente.
+                if (rm.prefixReady) {
+                    if (readySince == 0L) readySince = System.currentTimeMillis()
+                    if (System.currentTimeMillis() - readySince > 30_000) {
+                        com.trucklauncher.AppLog.write(context, "Windows interno pronto; encerrando processos que sobraram do wineboot")
+                        runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor(30, TimeUnit.SECONDS) }
+                        boot.destroy()
+                        break
+                    }
+                }
+                check(elapsed < 20 * 60) { "Criação do Windows interno passou de 20 minutos. Veja logs/wineboot.log" }
+                if (elapsed % 10 == 0L) {
+                    onStatus("Criando o Windows interno (só na primeira vez)…\n" +
+                        "Tempo: %d:%02d — pode levar até 15 minutos.".format(elapsed / 60, elapsed % 60))
+                }
+                Thread.sleep(1000)
+            }
+            com.trucklauncher.AppLog.write(context, "wineboot terminou em ${(System.currentTimeMillis() - begin) / 1000}s")
             check(rm.prefixReady) { "Falha ao criar o Windows interno. Veja logs/wineboot.log" }
         }
         report("Instalando DXVK…")
