@@ -1,0 +1,212 @@
+package com.trucklauncher
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.trucklauncher.controls.ControlsActivity
+import com.trucklauncher.runtime.RuntimeInstaller
+import com.trucklauncher.runtime.RuntimeManager
+import java.io.File
+
+class MainActivity : Activity() {
+
+    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private val tier by lazy { DeviceCheck.run(this).tier }
+    private val settings by lazy { GameSettings(this) }
+    private val profile get() = PerformanceProfile.resolve(tier, settings)
+    private val runtime get() = RuntimeManager(this, profile)
+    @Volatile private var installing = false
+
+    private lateinit var deviceText: TextView
+    private lateinit var storageText: TextView
+    private lateinit var gameText: TextView
+    private lateinit var runtimeText: TextView
+    private lateinit var gamePath: EditText
+    private lateinit var profileText: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 64, 48, 64)
+            setBackgroundColor(Color.rgb(18, 22, 28))
+        }
+
+        column.addView(title("TruckLauncher", 26f))
+        column.addView(body("Roda a sua cópia de PC do jogo no celular via Box64 + Wine + DXVK."))
+
+        column.addView(title("1. Aparelho"))
+        deviceText = body("").also(column::addView)
+
+        column.addView(title("2. Acesso aos arquivos"))
+        storageText = body("").also(column::addView)
+        column.addView(action("Permitir acesso a todos os arquivos") { requestStorage() })
+
+        column.addView(title("3. Pasta do jogo"))
+        column.addView(body("Copie a pasta do jogo do PC (ex.: steamapps/common/Euro Truck Simulator 2) para o celular e informe o caminho:"))
+        gamePath = EditText(this).apply {
+            setText(prefs.getString(KEY_GAME, DEFAULT_GAME_DIR))
+            setTextColor(Color.WHITE)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }.also(column::addView)
+        gameText = body("").also(column::addView)
+        column.addView(action("Verificar pasta") {
+            prefs.edit().putString(KEY_GAME, gamePath.text.toString().trim()).apply()
+            refresh()
+        })
+
+        column.addView(title("4. Ambiente Windows"))
+        runtimeText = body("").also(column::addView)
+        column.addView(action("Instalar ambiente Windows (arquivo .tar.xz)") { pickRuntimePackage() })
+
+        column.addView(title("5. Ajustes e controles"))
+        profileText = body("").also(column::addView)
+        column.addView(action("Configurações do jogo") {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
+        column.addView(action("Aplicar config leve no config.cfg") { applyPreset() })
+        column.addView(action("Testar controles (volante por inclinação)") {
+            startActivity(Intent(this, ControlsActivity::class.java))
+        })
+
+        column.addView(title("6. Jogar"))
+        column.addView(action("▶ Iniciar jogo") { launchGame() })
+
+        setContentView(ScrollView(this).apply { addView(column) })
+    }
+
+    override fun onResume() { super.onResume(); refresh() }
+
+    private fun refresh() {
+        deviceText.text = DeviceCheck.run(this).describe()
+        storageText.text = if (hasStorage()) "✔ Permitido" else "✘ Ainda não permitido"
+        val dir = File(gamePath.text.toString().trim())
+        gameText.text = when {
+            !hasStorage() -> "Permita o acesso aos arquivos primeiro."
+            File(dir, GAME_EXE).isFile -> "✔ Jogo encontrado."
+            dir.isDirectory -> "✘ Pasta existe, mas não tem $GAME_EXE"
+            else -> "✘ Pasta não encontrada."
+        }
+        if (!installing) {
+            runtimeText.text = runtime.status().describe() +
+                "\nOs componentes ficam em: ${runtime.root.path}"
+        }
+        profileText.text = "Perfil: " + profile.describe()
+    }
+
+    private fun hasStorage(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestStorage() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+            runCatching { startActivity(intent) }
+                .onFailure { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+        }
+    }
+
+    private fun applyPreset() {
+        val metrics = resources.displayMetrics
+        val (w, h) = maxOf(metrics.widthPixels, metrics.heightPixels) to minOf(metrics.widthPixels, metrics.heightPixels)
+        // Tela em 720p no formato do celular (20:9 → 1600x720); o 3D usa a escala do perfil.
+        val height = profile.outputHeight
+        val width = (w.toFloat() / h * height).toInt() / 2 * 2
+        val file = Ets2Config.defaultLocation(runtime.winePrefix)
+        val result = Ets2Config.apply(
+            file,
+            Ets2Config.mobilePreset(width, height),
+            ifPresent = Ets2Config.renderScaleKeys(profile.renderScale),
+        )
+        val scale = (profile.renderScale * 100).toInt()
+        message(result.fold(
+            { "Aplicado ($it ajustes): tela ${width}x$height.\n\n" +
+                "No menu Opções → Gráficos, confira:\n" +
+                "• Escala de resolução: $scale%\n• Sombras, SSAO, MSAA e reflexos: desligados\n" +
+                "• Distância de visão e densidade de tráfego: mínimas\n\n" +
+                "Backup salvo como config.cfg.bak." },
+            { it.message ?: "Erro desconhecido." },
+        ))
+    }
+
+    private fun pickRuntimePackage() {
+        if (installing) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, REQUEST_RUNTIME)
+    }
+
+    @Deprecated("API de Activity sem AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQUEST_RUNTIME || resultCode != RESULT_OK || uri == null) return
+        installing = true
+        val target = runtime.root
+        Thread {
+            val result = runCatching { contentResolver.openInputStream(uri)!! }.mapCatching { input ->
+                input.use {
+                    RuntimeInstaller(target).install(it) { bytes, name ->
+                        runOnUiThread { runtimeText.text = "Instalando… %.0f MB lidos\n%s".format(bytes / 1e6, name) }
+                    }.getOrThrow()
+                }
+            }
+            runOnUiThread {
+                installing = false
+                refresh()
+                message(result.fold({ "Ambiente instalado ($it arquivos)." }, { "Falha na instalação: ${it.message}" }))
+            }
+        }.start()
+    }
+
+    private fun launchGame() {
+        runtime.launch(File(gamePath.text.toString().trim()))
+            .onFailure { message(it.message ?: "Erro ao iniciar.") }
+    }
+
+    private fun message(text: String) =
+        AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show()
+
+    private fun title(text: String, size: Float = 19f) = TextView(this).apply {
+        this.text = text; textSize = size; setTypeface(typeface, Typeface.BOLD)
+        setTextColor(Color.rgb(255, 190, 40)); setPadding(0, 40, 0, 12)
+    }
+
+    private fun body(text: String) = TextView(this).apply {
+        this.text = text; textSize = 15f; setTextColor(Color.rgb(220, 220, 220))
+    }
+
+    private fun action(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { onClick() }
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+    }
+
+    companion object {
+        private const val KEY_GAME = "game_dir"
+        private const val REQUEST_RUNTIME = 10
+        private const val GAME_EXE = "bin/win_x64/eurotrucks2.exe"
+        private val DEFAULT_GAME_DIR = "/storage/emulated/0/Games/Euro Truck Simulator 2"
+    }
+}
