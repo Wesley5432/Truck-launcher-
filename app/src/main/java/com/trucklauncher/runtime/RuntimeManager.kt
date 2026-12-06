@@ -14,6 +14,8 @@ import java.io.File
  */
 class RuntimeManager(private val context: Context, private val profile: PerformanceProfile) {
 
+    companion object { const val BOOT_MARKER = ".trucklauncher_boot_ok" }
+
     val root = File(context.filesDir, "runtime/imagefs")
     val logDir = File(context.filesDir, "logs")
 

@@ -106,24 +106,22 @@ object GameSession {
             val boot = spawn(context, rm, rm.wineBootCommand(), File(rm.logDir, "wineboot.log"))
             val begin = System.currentTimeMillis()
             var readySince = 0L
-            while (true) {
+            while (boot.isAlive) {
                 val elapsed = (System.currentTimeMillis() - begin) / 1000
-                if (!boot.isAlive) break
-                // O Windows interno pode ficar pronto enquanto algum processo do Wine
-                // continua aberto; nesse caso, espera 30 s e segue em frente.
+                // A marca só aparece quando o wineboot terminou de verdade. Se depois
+                // disso algum processo do Wine não sair em 60 s, encerra e segue.
                 if (rm.prefixReady) {
                     if (readySince == 0L) readySince = System.currentTimeMillis()
-                    if (System.currentTimeMillis() - readySince > 30_000) {
-                        com.trucklauncher.AppLog.write(context, "Windows interno pronto; encerrando processos que sobraram do wineboot")
-                        runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor(30, TimeUnit.SECONDS) }
+                    if (System.currentTimeMillis() - readySince > 60_000) {
+                        com.trucklauncher.AppLog.write(context, "Windows interno pronto; encerrando processos do Wine que não saíram")
                         boot.destroy()
                         break
                     }
                 }
-                check(elapsed < 20 * 60) { "Criação do Windows interno passou de 20 minutos. Veja logs/wineboot.log" }
+                check(elapsed < 25 * 60) { "Criação do Windows interno passou de 25 minutos. Veja logs/wineboot.log" }
                 if (elapsed % 10 == 0L) {
                     onStatus("Criando o Windows interno (só na primeira vez)…\n" +
-                        "Tempo: %d:%02d — pode levar até 15 minutos.".format(elapsed / 60, elapsed % 60))
+                        "Tempo: %d:%02d — pode levar de 3 a 15 minutos.".format(elapsed / 60, elapsed % 60))
                 }
                 Thread.sleep(1000)
             }
