@@ -1,0 +1,55 @@
+package com.trucklauncher.runtime
+
+import android.content.Context
+import java.io.File
+
+/**
+ * Uma partida: inicia a tela virtual (Xvfb) e depois o jogo (Box64 + Wine),
+ * e encerra tudo ao sair. Só existe uma sessão por vez.
+ */
+object GameSession {
+
+    private var xvfb: Process? = null
+    private var game: Process? = null
+    var width = 0; private set
+    var height = 0; private set
+    var runtime: RuntimeManager? = null; private set
+
+    val running get() = game?.isAlive == true
+
+    fun start(context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int) {
+        stop(context)
+        check(rm.status().ready) { "Ambiente Windows incompleto:\n${rm.status().describe()}" }
+        check(File(gameDir, "bin/win_x64/eurotrucks2.exe").isFile) { "Jogo não encontrado em ${gameDir.path}" }
+        rm.prepare()
+        rm.framebufferFile.delete()
+        this.width = width; this.height = height; runtime = rm
+
+        xvfb = spawn(context, rm, rm.xvfbCommand(width, height), File(rm.logDir, "xvfb.log"))
+        // Espera a tela virtual ficar pronta (arquivo do framebuffer criado).
+        val deadline = System.currentTimeMillis() + 15_000
+        while (!rm.framebufferFile.isFile) {
+            check(xvfb?.isAlive == true) { "A tela virtual (Xvfb) fechou. Veja logs/xvfb.log" }
+            check(System.currentTimeMillis() < deadline) { "A tela virtual não iniciou em 15 s." }
+            Thread.sleep(100)
+        }
+        Thread.sleep(300) // tempo para o Xvfb abrir o socket
+        game = spawn(context, rm, rm.gameCommand(gameDir), File(rm.logDir, "jogo.log"))
+    }
+
+    fun stop(context: Context) {
+        val rm = runtime
+        if (rm != null && game != null) {
+            runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor() }
+        }
+        game?.destroy(); xvfb?.destroy()
+        game = null; xvfb = null
+    }
+
+    private fun spawn(context: Context, rm: RuntimeManager, cmd: List<String>, log: File): Process =
+        ProcessBuilder(cmd)
+            .apply { environment().putAll(rm.hostEnvironment(context)) }
+            .redirectErrorStream(true)
+            .redirectOutput(log)
+            .start()
+}

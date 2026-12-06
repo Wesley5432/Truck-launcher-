@@ -20,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.trucklauncher.controls.ControlsActivity
+import com.trucklauncher.runtime.GameSession
 import com.trucklauncher.runtime.RuntimeInstaller
 import com.trucklauncher.runtime.RuntimeManager
 import java.io.File
@@ -125,11 +126,7 @@ class MainActivity : Activity() {
     }
 
     private fun applyPreset() {
-        val metrics = resources.displayMetrics
-        val (w, h) = maxOf(metrics.widthPixels, metrics.heightPixels) to minOf(metrics.widthPixels, metrics.heightPixels)
-        // Tela em 720p no formato do celular (20:9 → 1600x720); o 3D usa a escala do perfil.
-        val height = profile.outputHeight
-        val width = (w.toFloat() / h * height).toInt() / 2 * 2
+        val (width, height) = gameResolution()
         val file = Ets2Config.defaultLocation(runtime.winePrefix)
         val result = Ets2Config.apply(
             file,
@@ -181,9 +178,30 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Resolução do jogo no formato da tela do celular (20:9 em 720p → 1600x720). */
+    private fun gameResolution(): Pair<Int, Int> {
+        val m = resources.displayMetrics
+        val longSide = maxOf(m.widthPixels, m.heightPixels)
+        val shortSide = minOf(m.widthPixels, m.heightPixels)
+        val height = profile.outputHeight
+        return (longSide.toFloat() / shortSide * height).toInt() / 2 * 2 to height
+    }
+
     private fun launchGame() {
-        runtime.launch(File(gamePath.text.toString().trim()))
-            .onFailure { message(it.message ?: "Erro ao iniciar.") }
+        val gameDir = File(gamePath.text.toString().trim())
+        val (width, height) = gameResolution()
+        val rm = runtime
+        val wait = AlertDialog.Builder(this).setMessage("Abrindo a tela virtual e o jogo…\n" +
+            "Na primeira vez o Wine cria o \"Windows\" interno e pode levar alguns minutos.")
+            .setCancelable(false).show()
+        Thread {
+            val result = runCatching { GameSession.start(applicationContext, rm, gameDir, width, height) }
+            runOnUiThread {
+                wait.dismiss()
+                result.onSuccess { startActivity(Intent(this, GameActivity::class.java)) }
+                    .onFailure { message(it.message ?: "Erro ao iniciar.") }
+            }
+        }.start()
     }
 
     private fun message(text: String) =

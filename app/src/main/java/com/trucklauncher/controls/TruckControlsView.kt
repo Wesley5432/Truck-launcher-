@@ -28,6 +28,9 @@ class TruckControlsView(context: Context, private val state: ControllerState) : 
     private val zones: List<Zone> = listOf(throttle, brake) + leftKeys + rightKeys
     private val pointerZone = HashMap<Int, Zone>()
 
+    /** Na tela do jogo, toques fora dos botões vão para o jogo. */
+    var passThrough = false
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.argb(160, 255, 255, 255)
@@ -60,7 +63,10 @@ class TruckControlsView(context: Context, private val state: ControllerState) : 
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
-                zones.firstOrNull { it.rect.contains(e.getX(i), e.getY(i)) }?.let { z ->
+                val hit = zones.firstOrNull { it.rect.contains(e.getX(i), e.getY(i)) }
+                // Primeiro dedo fora dos controles: o toque passa para o jogo (mouse).
+                if (hit == null && e.actionMasked == MotionEvent.ACTION_DOWN && passThrough) return false
+                hit?.let { z ->
                     pointerZone[e.getPointerId(i)] = z
                     if (z is Key) {
                         state.press(z.button, true)
@@ -94,6 +100,8 @@ class TruckControlsView(context: Context, private val state: ControllerState) : 
         }
     }
 
+    var showSteering = true
+
     override fun onDraw(c: Canvas) {
         drawPedal(c, throttle, state.throttle, Color.rgb(40, 170, 80))
         drawPedal(c, brake, state.brake, Color.rgb(200, 60, 50))
@@ -104,7 +112,7 @@ class TruckControlsView(context: Context, private val state: ControllerState) : 
             c.drawRoundRect(k.rect, 18f, 18f, stroke)
             c.drawText(k.button.label, k.rect.centerX(), k.rect.centerY() + text.textSize / 3, text)
         }
-        drawSteering(c)
+        if (showSteering) drawSteering(c)
     }
 
     private fun drawPedal(c: Canvas, p: Pedal, value: Float, color: Int) {
