@@ -34,6 +34,8 @@ class GameActivity : Activity() {
     private lateinit var renderer: FramebufferRenderer
     private lateinit var controls: TruckControlsView
     private lateinit var steering: SteeringSensor
+    private lateinit var status: android.widget.TextView
+    private val startedAt = System.currentTimeMillis()
     @Volatile private var framebuffer: XwdFramebuffer? = null
     @Volatile private var input: X11Input? = null
     @Volatile private var running = true
@@ -61,7 +63,14 @@ class GameActivity : Activity() {
         @Suppress("DEPRECATION")
         steering = SteeringSensor(this, { windowManager.defaultDisplay.rotation }) { state.steering = it }
 
-        setContentView(FrameLayout(this).apply { addView(glView); addView(controls) })
+        status = android.widget.TextView(this).apply {
+            setTextColor(android.graphics.Color.LTGRAY); textSize = 14f; setPadding(32, 24, 32, 24)
+            text = "Aguardando a imagem do jogo… (o primeiro carregamento pode levar alguns minutos)"
+        }
+        setContentView(FrameLayout(this).apply {
+            addView(glView); addView(controls)
+            addView(status, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
+        })
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -120,9 +129,40 @@ class GameActivity : Activity() {
             set(XKey.S, pwm(state.brake))
             buttonKeys.forEach { (b, key) -> set(key, state.buttons and b.bit != 0) }
             controls.postInvalidateOnAnimation()
+            watchGame()
             Thread.sleep(5)
         }
         held.keys.toList().forEach { set(it, false) }
+    }
+
+    private var exitShown = false
+    private var lastStatusUpdate = 0L
+
+    /** Mostra há quanto tempo está esperando e avisa se o jogo fechar. */
+    private fun watchGame() {
+        val now = System.currentTimeMillis()
+        if (now - lastStatusUpdate < 1000) return
+        lastStatusUpdate = now
+        val exit = GameSession.exitMessage
+        runOnUiThread {
+            if (exit != null && !exitShown) {
+                exitShown = true
+                status.text = exit
+                AlertDialog.Builder(this)
+                    .setMessage("$exit\n\nVeja os registros jogo.log e ets2_game.log para saber o motivo.")
+                    .setPositiveButton("Ver registros") { _, _ ->
+                        startActivity(android.content.Intent(this, LogsActivity::class.java)); finish()
+                    }
+                    .setNegativeButton("Fechar") { _, _ -> finish() }
+                    .setCancelable(false).show()
+            } else if (exit == null) {
+                val secs = (now - startedAt) / 1000
+                val connected = framebuffer != null && input != null
+                status.text = (if (connected) "Tela virtual conectada. " else "Conectando à tela virtual… ") +
+                    "Jogo aberto há %d:%02d".format(secs / 60, secs % 60)
+                if (connected && secs > 600) status.visibility = View.GONE
+            }
+        }
     }
 
     override fun onResume() { super.onResume(); glView.onResume(); steering.start() }

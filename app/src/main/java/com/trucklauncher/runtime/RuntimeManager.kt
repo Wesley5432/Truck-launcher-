@@ -65,12 +65,13 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
         "TMPDIR" to "/tmp",
         "DISPLAY" to ":0",
         "WINEPREFIX" to "/home/xuser/.wine",
-        "WINEDEBUG" to "-all",
+        "WINEDEBUG" to "fixme-all",          // só erros do Wine (fixme é ruído)
         "WINEDLLOVERRIDES" to "d3d11,dxgi=n,b;winemenubuilder.exe=d",
         "WINEESYNC" to "0",
         "DXVK_CONFIG_FILE" to dxvkConf,
         "DXVK_HUD" to if (profile.showFps) "fps" else "0",
-        "DXVK_LOG_LEVEL" to "none",
+        "DXVK_LOG_LEVEL" to "warn",
+        "DXVK_LOG_PATH" to "none",          // DXVK escreve no jogo.log, não em arquivos soltos
         "VK_ICD_FILENAMES" to turnipIcd,
         "TU_DEBUG" to "noconform",
         // A tela virtual não tem DRI3: o Mesa copia cada quadro pela CPU.
@@ -112,6 +113,9 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
         xvfb, ":0", "-screen", "0", "${width}x${height}x24", "-fbdir", framebufferDir,
         "-ac", "-nolisten", "tcp", "+extension", "XTEST", "-dpi", "96",
         "-xkbdir", "/usr/share/X11/xkb",
+        // Sem arquivo de trava: o PRoot cria travas com arquivos auxiliares que
+        // sobravam e impediam a próxima abertura. O app já garante um Xvfb por vez.
+        "-nolock",
     ), fakeRoot = true)
 
     /**
@@ -167,6 +171,9 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
 
     /** Cria/atualiza o "Windows" interno (pasta do prefixo do Wine). */
     fun wineBootCommand() = command(listOf(box64, wine, "wineboot", "-u"))
+
+    /** Registro que o próprio jogo grava dentro do Windows interno. */
+    val ets2GameLog get() = File(winePrefix, "drive_c/users/xuser/Documents/Euro Truck Simulator 2/game.log.txt")
 
     val prefixReady get() = File(winePrefix, "system.reg").isFile
 

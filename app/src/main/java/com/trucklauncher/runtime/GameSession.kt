@@ -18,6 +18,9 @@ object GameSession {
 
     val running get() = game?.isAlive == true
 
+    /** Preenchido quando o jogo fecha sozinho (para avisar na tela do jogo). */
+    @Volatile var exitMessage: String? = null; private set
+
     fun start(
         context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int,
         onStatus: (String) -> Unit = {},
@@ -44,11 +47,22 @@ object GameSession {
      * à força) e apaga a trava e o socket que o Xvfb deixa para trás.
      */
     fun killLeftovers(context: Context, rm: RuntimeManager) {
-        runCatching {
-            ProcessBuilder("/system/bin/pkill", "-9", "-f", rm.root.path).start().waitFor(5, TimeUnit.SECONDS)
-        }.onFailure { com.trucklauncher.AppLog.write(context, "pkill falhou: ${it.message}") }
-        Thread.sleep(300)
-        listOf("tmp/.X0-lock", "tmp/.X11-unix/X0").forEach { File(rm.root, it).delete() }
+        fun run(vararg cmd: String): String = runCatching {
+            val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+            p.waitFor(5, TimeUnit.SECONDS)
+            p.inputStream.bufferedReader().readText().trim()
+        }.getOrElse { "erro: ${it.message}" }
+
+        run("/system/bin/pkill", "-9", "-f", rm.root.path)
+        Thread.sleep(500)
+        val left = run("/system/bin/pgrep", "-f", rm.root.path)
+        if (left.isNotEmpty()) com.trucklauncher.AppLog.write(context, "Processos que sobraram após a limpeza: $left")
+
+        // Trava, socket e arquivos auxiliares do PRoot (.l2s.*) deixados pelo Xvfb.
+        File(rm.root, "tmp").listFiles()?.filter {
+            it.name.startsWith(".X0-lock") || it.name.startsWith(".tX0-lock") || it.name.startsWith(".l2s.")
+        }?.forEach { it.delete() }
+        File(rm.root, "tmp/.X11-unix/X0").delete()
         rm.framebufferFile.delete()
     }
 
@@ -101,7 +115,23 @@ object GameSession {
         report("Abrindo o jogo…")
         val cmd = rm.gameCommand(gameDir)
         com.trucklauncher.AppLog.write(context, "Comando: ${cmd.joinToString(" ")}")
-        game = spawn(context, rm, cmd, File(rm.logDir, "jogo.log"))
+        val started = System.currentTimeMillis()
+        val proc = spawn(context, rm, cmd, File(rm.logDir, "jogo.log"))
+        game = proc
+        exitMessage = null
+        Thread({
+            val code = runCatching { proc.waitFor() }.getOrDefault(-1)
+            val secs = (System.currentTimeMillis() - started) / 1000
+            val msg = "O jogo fechou (código $code) depois de ${secs}s."
+            if (game === proc) exitMessage = msg
+            com.trucklauncher.AppLog.write(context, msg)
+            copyGameLog(context, rm)
+        }, "GameWatcher").apply { isDaemon = true; start() }
+    }
+
+    /** Copia o game.log.txt do jogo para a pasta de registros do app. */
+    fun copyGameLog(context: Context, rm: RuntimeManager) = runCatching {
+        if (rm.ets2GameLog.isFile) rm.ets2GameLog.copyTo(File(rm.logDir, "ets2_game.log"), overwrite = true)
     }
 
     fun stop(context: Context) {

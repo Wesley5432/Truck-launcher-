@@ -60,6 +60,11 @@ class LogsActivity : Activity() {
     }
 
     private fun reload() {
+        runCatching {
+            val tier = DeviceCheck.run(this).tier
+            com.trucklauncher.runtime.GameSession.copyGameLog(
+                this, RuntimeManager(this, PerformanceProfile.resolve(tier, GameSettings(this))))
+        }
         files = AppLog.dir(this).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
         val names = listOf("Resumo do aparelho") + files.map { "${it.name} (${it.length() / 1024} KB)" }
         picker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
