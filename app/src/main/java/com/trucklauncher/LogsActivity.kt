@@ -1,0 +1,113 @@
+package com.trucklauncher
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import com.trucklauncher.runtime.RuntimeManager
+import java.io.File
+import java.io.RandomAccessFile
+
+/** Mostra os registros (app, tela virtual, Wine, jogo) para copiar ou compartilhar. */
+class LogsActivity : Activity() {
+
+    private lateinit var picker: Spinner
+    private lateinit var content: TextView
+    private var files: List<File> = emptyList()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 48, 32, 32)
+            setBackgroundColor(Color.rgb(18, 22, 28))
+        }
+        col.addView(TextView(this).apply {
+            text = "Registros"; textSize = 22f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(255, 190, 40))
+        })
+        picker = Spinner(this).also(col::addView)
+        col.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(button("Atualizar") { reload() })
+            addView(button("Copiar") { copy() })
+            addView(button("Compartilhar") { share() })
+            addView(button("Apagar") { AppLog.dir(this@LogsActivity).listFiles()?.forEach { it.delete() }; reload() })
+        })
+        content = TextView(this).apply {
+            typeface = Typeface.MONOSPACE; textSize = 11f; setTextColor(Color.rgb(210, 210, 210))
+            setTextIsSelectable(true)
+        }
+        col.addView(ScrollView(this).apply {
+            addView(HorizontalScrollView(this@LogsActivity).apply { addView(content) })
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(col)
+        reload()
+    }
+
+    private fun reload() {
+        files = AppLog.dir(this).listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+        val names = listOf("Resumo do aparelho") + files.map { "${it.name} (${it.length() / 1024} KB)" }
+        picker.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        picker.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>, v: View?, pos: Int, id: Long) {
+                content.text = if (pos == 0) summary() else tail(files[pos - 1])
+            }
+            override fun onNothingSelected(p: AdapterView<*>) = Unit
+        }
+        content.text = summary()
+    }
+
+    /** Informações que eu preciso para diagnosticar um problema. */
+    private fun summary(): String = buildString {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        appendLine("TruckLauncher $version")
+        appendLine(DeviceCheck.run(this@LogsActivity).describe())
+        appendLine()
+        val tier = DeviceCheck.run(this@LogsActivity).tier
+        val rm = RuntimeManager(this@LogsActivity, PerformanceProfile.resolve(tier, GameSettings(this@LogsActivity)))
+        appendLine(rm.status().describe())
+        appendLine("Windows interno criado: ${if (rm.prefixReady) "sim" else "não"}")
+        File(rm.root, "etc/trucklauncher/versions.txt").takeIf { it.isFile }?.let { appendLine(it.readText()) }
+        appendLine("Registros: ${files.joinToString { it.name }.ifEmpty { "nenhum ainda" }}")
+    }
+
+    /** Últimos 64 KB do arquivo (o fim é onde costuma estar o erro). */
+    private fun tail(file: File): String = RandomAccessFile(file, "r").use { raf ->
+        val size = raf.length()
+        val start = maxOf(0L, size - 64 * 1024)
+        raf.seek(start)
+        val bytes = ByteArray((size - start).toInt()).also { raf.readFully(it) }
+        (if (start > 0) "… (mostrando só o final)\n" else "") + String(bytes).ifEmpty { "(vazio)" }
+    }
+
+    private fun currentText() = "${picker.selectedItem}\n\n${content.text}"
+
+    private fun copy() {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("TruckLauncher", currentText()))
+        Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun share() = startActivity(Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, currentText()),
+        "Enviar registro",
+    ))
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setOnClickListener { onClick() }
+    }
+}

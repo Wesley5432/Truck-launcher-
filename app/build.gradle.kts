@@ -14,8 +14,10 @@ android {
         // binários (box64, wine) gravados na pasta do app. O Winlator faz o mesmo.
         // Consequência: o app não pode ir para a Play Store, só instalação manual.
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        // Cada compilação no GitHub ganha um número novo (mostrado na tela inicial).
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "0.2.$build"
         ndk { abiFilters += "arm64-v8a" }
     }
 

@@ -49,7 +49,9 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(18, 22, 28))
         }
 
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
         column.addView(title("TruckLauncher", 26f))
+        column.addView(body("Versão $version"))
         column.addView(body("Roda a sua cópia de PC do jogo no celular via Box64 + Wine + DXVK."))
 
         column.addView(title("1. Aparelho"))
@@ -88,6 +90,7 @@ class MainActivity : Activity() {
 
         column.addView(title("6. Jogar"))
         column.addView(action("▶ Iniciar jogo") { launchGame() })
+        column.addView(action("Ver registros (para diagnóstico)") { openLogs() })
 
         setContentView(ScrollView(this).apply { addView(column) })
     }
@@ -170,6 +173,7 @@ class MainActivity : Activity() {
                     }.getOrThrow()
                 }
             }
+            result.exceptionOrNull()?.let { AppLog.write(this, "Falha na instalação: ${it.stackTraceToString()}") }
             runOnUiThread {
                 installing = false
                 refresh()
@@ -203,10 +207,17 @@ class MainActivity : Activity() {
             runOnUiThread {
                 wait.dismiss()
                 result.onSuccess { startActivity(Intent(this, GameActivity::class.java)) }
-                    .onFailure { message(it.message ?: "Erro ao iniciar.") }
+                    .onFailure {
+                        AppLog.write(this, "Falha ao iniciar: ${it.stackTraceToString()}")
+                        AlertDialog.Builder(this).setMessage(it.message ?: "Erro ao iniciar.")
+                            .setPositiveButton("Ver registros") { _, _ -> openLogs() }
+                            .setNegativeButton("OK", null).show()
+                    }
             }
         }.start()
     }
+
+    private fun openLogs() = startActivity(Intent(this, LogsActivity::class.java))
 
     private fun message(text: String) =
         AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show()

@@ -66,6 +66,7 @@ class GameActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
 
+        AppLog.write(this, "Tela do jogo aberta")
         Thread(::connectLoop, "GameConnect").apply { isDaemon = true; start() }
         Thread(::inputLoop, "GameInput").apply { isDaemon = true; start() }
     }
@@ -73,11 +74,17 @@ class GameActivity : Activity() {
     /** Espera a tela virtual e o servidor X ficarem prontos. */
     private fun connectLoop() {
         val rm = GameSession.runtime ?: return
+        var lastError = ""
+        fun note(e: Throwable) {
+            val msg = "${e.javaClass.simpleName}: ${e.message}"
+            if (msg != lastError) { lastError = msg; AppLog.write(this, "Tela do jogo: $msg") }
+        }
         while (running && (framebuffer == null || input == null)) {
-            if (framebuffer == null) framebuffer = runCatching { XwdFramebuffer.open(rm.framebufferFile) }.getOrNull()
-            if (input == null) input = runCatching { X11Input.connect(File(rm.root, "tmp/.X11-unix/X0")) }.getOrNull()
+            if (framebuffer == null) framebuffer = runCatching { XwdFramebuffer.open(rm.framebufferFile) }.onFailure(::note).getOrNull()
+            if (input == null) input = runCatching { X11Input.connect(File(rm.root, "tmp/.X11-unix/X0")) }.onFailure(::note).getOrNull()
             Thread.sleep(250)
         }
+        if (running) AppLog.write(this, "Tela do jogo conectada: ${framebuffer?.width}x${framebuffer?.height}")
     }
 
     /** Converte o toque fora dos botões em mouse (toque = clique esquerdo). */
