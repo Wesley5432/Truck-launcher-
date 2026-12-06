@@ -103,6 +103,9 @@ class LogsActivity : Activity() {
         val tier = DeviceCheck.run(this@LogsActivity).tier
         val rm = RuntimeManager(this@LogsActivity, PerformanceProfile.resolve(tier, GameSettings(this@LogsActivity)))
         appendLine(rm.status().describe())
+        val settings = GameSettings(this@LogsActivity)
+        appendLine("Perfil: " + PerformanceProfile.resolve(tier, settings).describe())
+        appendLine("Registro detalhado: ${if (settings.verboseLog) "ligado" else "desligado"}")
         appendLine("Windows interno criado: ${if (rm.prefixReady) "sim" else "não"}")
         File(rm.root, "etc/trucklauncher/versions.txt").takeIf { it.isFile }?.let { appendLine(it.readText()) }
         appendLine("Registros: ${files.joinToString { it.name }.ifEmpty { "nenhum ainda" }}")

@@ -135,6 +135,7 @@ object GameSession {
         rm.installDxvk()
         report("Abrindo o jogo…")
         val cmd = rm.gameCommand(gameDir)
+        com.trucklauncher.AppLog.write(context, "WINEDEBUG=${rm.guestEnvironment()["WINEDEBUG"]}")
         com.trucklauncher.AppLog.write(context, "Comando: ${cmd.joinToString(" ")}")
         val started = System.currentTimeMillis()
         val proc = spawn(context, rm, cmd, File(rm.logDir, "jogo.log"))
