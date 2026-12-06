@@ -47,16 +47,11 @@ object GameSession {
      * à força) e apaga a trava e o socket que o Xvfb deixa para trás.
      */
     fun killLeftovers(context: Context, rm: RuntimeManager) {
-        fun run(vararg cmd: String): String = runCatching {
-            val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
-            p.waitFor(5, TimeUnit.SECONDS)
-            p.inputStream.bufferedReader().readText().trim()
-        }.getOrElse { "erro: ${it.message}" }
-
-        run("/system/bin/pkill", "-9", "-f", rm.root.path)
-        Thread.sleep(500)
-        val left = run("/system/bin/pgrep", "-f", rm.root.path)
-        if (left.isNotEmpty()) com.trucklauncher.AppLog.write(context, "Processos que sobraram após a limpeza: $left")
+        val killed = killChildProcesses()
+        if (killed.isNotEmpty()) com.trucklauncher.AppLog.write(context, "Processos encerrados na limpeza: ${killed.joinToString("; ")}")
+        Thread.sleep(300)
+        val left = killChildProcesses()
+        if (left.isNotEmpty()) com.trucklauncher.AppLog.write(context, "Ainda havia processos (encerrados de novo): ${left.joinToString("; ")}")
 
         // Trava, socket e arquivos auxiliares do PRoot (.l2s.*) deixados pelo Xvfb.
         File(rm.root, "tmp").listFiles()?.filter {
@@ -64,6 +59,31 @@ object GameSession {
         }?.forEach { it.delete() }
         File(rm.root, "tmp/.X11-unix/X0").delete()
         rm.framebufferFile.delete()
+    }
+
+    /**
+     * Encerra todo processo do app que não seja o próprio app: PRoot, Xvfb, Wine, Box64…
+     * Matar só o PRoot não basta: os programas dentro dele ficam órfãos e continuam
+     * rodando (o Xvfb órfão ocupava a tela virtual). O Android só deixa o app ver e
+     * encerrar os próprios processos, então isto nunca atinge outros apps.
+     */
+    private fun killChildProcesses(): List<String> {
+        val me = android.os.Process.myPid()
+        val myUid = android.os.Process.myUid()
+        val killed = mutableListOf<String>()
+        File("/proc").listFiles()?.forEach { dir ->
+            val pid = dir.name.toIntOrNull() ?: return@forEach
+            if (pid == me) return@forEach
+            val uid = runCatching {
+                File(dir, "status").readLines().first { it.startsWith("Uid:") }.split(Regex("\\s+"))[1].toInt()
+            }.getOrNull() ?: return@forEach
+            if (uid != myUid) return@forEach
+            val cmd = runCatching { File(dir, "cmdline").readText().replace('\u0000', ' ').trim() }.getOrDefault("")
+            if (cmd.isEmpty() || cmd.startsWith("com.trucklauncher")) return@forEach   // o próprio app
+            runCatching { android.system.Os.kill(pid, android.system.OsConstants.SIGKILL) }
+                .onSuccess { killed += "$pid ${cmd.take(60)}" }
+        }
+        return killed
     }
 
     private fun launch(
@@ -155,6 +175,7 @@ object GameSession {
         }
         game?.destroy(); xvfb?.destroy()
         game = null; xvfb = null
+        killChildProcesses()       // programas que ficaram órfãos dentro do PRoot
     }
 
     /** Guarda o registro da tentativa anterior como "*.anterior.log" antes de sobrescrever. */
