@@ -44,6 +44,7 @@ class LogsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(button("Testar ambiente") { runDiagnostics() })
             addView(button("Atualizar") { reload() })
+            addView(button("Copiar tudo") { copyAll() })
             addView(button("Copiar") { copy() })
             addView(button("Compartilhar") { share() })
             addView(button("Apagar") { AppLog.dir(this@LogsActivity).listFiles()?.forEach { it.delete() }; reload() })
@@ -122,6 +123,29 @@ class LogsActivity : Activity() {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("TruckLauncher", currentText()))
         Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Resumo + final de cada registro numa mensagem só (os mais recentes primeiro;
+     * registros "*.anterior.log" ficam por último). Cabe numa mensagem de chat.
+     */
+    private fun copyAll() {
+        val ordered = files.sortedBy { if (it.name.contains(".anterior.")) 1 else 0 }
+        val text = buildString {
+            appendLine(summary())
+            for (f in ordered) {
+                if (f.length() == 0L) continue
+                appendLine("===== ${f.name}")
+                val lines = f.readLines()
+                    .filterNot { it.contains("Error initializing native libdbus") || it.contains("Error initializing native libcups") }
+                if (lines.size > 40) appendLine("… (${lines.size - 40} linhas antes)")
+                lines.takeLast(40).forEach { appendLine(it.take(300)) }
+                appendLine()
+            }
+        }
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("TruckLauncher", text))
+        Toast.makeText(this, "Tudo copiado (${text.length / 1024} KB)", Toast.LENGTH_SHORT).show()
     }
 
     private fun share() = startActivity(Intent.createChooser(
