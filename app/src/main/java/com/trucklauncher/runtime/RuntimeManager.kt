@@ -122,7 +122,7 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
         prepare()
         val tests = listOf(
             Triple("Linux dentro do PRoot", command(listOf("/bin/sh", "-c",
-                "id; uname -m; ls -ld /tmp /tmp/.X11-unix /var/lib/xkb; command -v xkbcomp")), 20L),
+                "id; uname -m; echo \"página de memória: $(getconf PAGESIZE) bytes\"; ls -ld /tmp /tmp/.X11-unix /var/lib/xkb; command -v xkbcomp")), 20L),
             Triple("Root falso (-0) e setuid", command(listOf("/bin/sh", "-c",
                 "id -u; /usr/bin/xkbcomp -version"), fakeRoot = true), 20L),
             Triple("Teclado do Xvfb (xkbcomp)", command(listOf("/bin/sh", "-c",
