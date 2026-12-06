@@ -82,14 +82,23 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
     ) + profile.box64
 
     /** Monta o comando: taskset → proot → env → programa. */
-    fun command(guestArgs: List<String>, workDir: String = "/", extraBinds: List<Pair<String, String>> = emptyList()): List<String> {
+    /**
+     * [fakeRoot]: o PRoot finge que o programa é root e intercepta setuid/setgid.
+     * O Android proíbe essas chamadas em apps; o Xvfb as usa ao preparar o teclado.
+     */
+    fun command(
+        guestArgs: List<String>,
+        workDir: String = "/",
+        extraBinds: List<Pair<String, String>> = emptyList(),
+        fakeRoot: Boolean = false,
+    ): List<String> {
         val binds = listOf("/dev", "/proc", "/sys", "/storage", "/sdcard", "/system", "/vendor", "/apex")
             .filter { File(it).exists() }
             .flatMap { listOf("-b", it) } +
             extraBinds.flatMap { (host, g) -> listOf("-b", "$host:$g") }
         val env = guestEnvironment().map { (k, v) -> "$k=$v" }
-        return listOf("/system/bin/taskset", profile.cpuMask, proot.path, "--kill-on-exit", "--link2symlink",
-            "-r", root.path) + binds + listOf("-w", workDir, "/usr/bin/env", "-i") + env + guestArgs
+        return listOf("/system/bin/taskset", profile.cpuMask, proot.path, "--kill-on-exit", "--link2symlink") +
+            (if (fakeRoot) listOf("-0") else emptyList()) + listOf("-r", root.path) + binds + listOf("-w", workDir, "/usr/bin/env", "-i") + env + guestArgs
     }
 
     /** Ambiente do processo do PRoot (lado Android). */
@@ -102,7 +111,51 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
     fun xvfbCommand(width: Int, height: Int) = command(listOf(
         xvfb, ":0", "-screen", "0", "${width}x${height}x24", "-fbdir", framebufferDir,
         "-ac", "-nolisten", "tcp", "+extension", "XTEST", "-dpi", "96",
-    ))
+        "-xkbdir", "/usr/share/X11/xkb",
+    ), fakeRoot = true)
+
+    /**
+     * Testa cada peça do ambiente separadamente (sem abrir o jogo) e devolve o relatório.
+     * Cada teste tem tempo-limite para nunca travar o app.
+     */
+    fun diagnose(context: Context, onStep: (String) -> Unit = {}): String {
+        prepare()
+        val tests = listOf(
+            Triple("Linux dentro do PRoot", command(listOf("/bin/sh", "-c",
+                "id; uname -m; ls -ld /tmp /tmp/.X11-unix /var/lib/xkb; command -v xkbcomp")), 20L),
+            Triple("Root falso (-0) e setuid", command(listOf("/bin/sh", "-c",
+                "id -u; /usr/bin/xkbcomp -version"), fakeRoot = true), 20L),
+            Triple("Teclado do Xvfb (xkbcomp)", command(listOf("/bin/sh", "-c",
+                "echo 'xkb_keymap { xkb_keycodes { include \"evdev\" }; xkb_types { include \"complete\" };" +
+                " xkb_compat { include \"complete\" }; xkb_symbols { include \"pc+us\" }; };'" +
+                " | /usr/bin/xkbcomp -w 0 -xkm - /tmp/teste.xkm && ls -l /tmp/teste.xkm"), fakeRoot = true), 30L),
+            Triple("Box64", command(listOf(box64, "--version")), 20L),
+            Triple("Wine (via Box64)", command(listOf(box64, wine, "--version")), 120L),
+            Triple("GPU (Turnip)", command(listOf("/bin/sh", "-c",
+                "cat $turnipIcd; ls -l /dev/kgsl-3d0")), 20L),
+        )
+        return buildString {
+            for ((name, cmd, timeout) in tests) {
+                onStep("Testando: $name…")
+                appendLine("=== $name")
+                appendLine(runCatching {
+                    val out = File(logDir, "teste_tmp.log")
+                    val p = ProcessBuilder(cmd).apply { environment().putAll(hostEnvironment(context)) }
+                        .redirectErrorStream(true).redirectOutput(out).start()
+                    val finished = p.waitFor(timeout, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!finished) p.destroyForcibly()
+                    val text = out.readText().takeLast(4000).trim()
+                    out.delete()
+                    when {
+                        !finished -> "✘ não terminou em ${timeout}s\n$text"
+                        p.exitValue() == 0 -> "✔ ok\n$text"
+                        else -> "✘ código ${p.exitValue()}\n$text"
+                    }
+                }.getOrElse { "✘ ${it.javaClass.simpleName}: ${it.message}" })
+                appendLine()
+            }
+        }
+    }
 
     fun gameCommand(gameDir: File) = command(
         listOf(box64, wine, "/game/bin/win_x64/eurotrucks2.exe", "-nointro", "-64bit"),

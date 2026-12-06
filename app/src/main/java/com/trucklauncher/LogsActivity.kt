@@ -42,6 +42,7 @@ class LogsActivity : Activity() {
         picker = Spinner(this).also(col::addView)
         col.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            addView(button("Testar ambiente") { runDiagnostics() })
             addView(button("Atualizar") { reload() })
             addView(button("Copiar") { copy() })
             addView(button("Compartilhar") { share() })
@@ -69,6 +70,22 @@ class LogsActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>) = Unit
         }
         content.text = summary()
+    }
+
+    private fun runDiagnostics() {
+        val tier = DeviceCheck.run(this).tier
+        val rm = RuntimeManager(this, PerformanceProfile.resolve(tier, GameSettings(this)))
+        content.text = "Iniciando testes…"
+        Thread {
+            val report = rm.diagnose(applicationContext) { step -> runOnUiThread { content.text = step } }
+            File(AppLog.dir(this), "teste.log").writeText(report)
+            runOnUiThread {
+                reload()
+                val i = files.indexOfFirst { it.name == "teste.log" }
+                if (i >= 0) picker.setSelection(i + 1)
+                content.text = report
+            }
+        }.start()
     }
 
     /** Informações que eu preciso para diagnosticar um problema. */
