@@ -25,7 +25,7 @@ TERMUX=https://packages-cf.termux.dev/apt/termux-main
 curl -fsSL "$TERMUX/dists/stable/main/binary-aarch64/Packages" > "$WORK/Packages"
 deb_path() { awk -v p="$1" '$1=="Package:"{cur=$2} $1=="Filename:" && cur==p {print $2; exit}' "$WORK/Packages"; }
 mkdir -p "$WORK/termux" "$FS/android"
-for pkg in proot libtalloc; do
+for pkg in proot libtalloc libandroid-shmem; do
   f=$(deb_path $pkg); echo "  $f"
   curl -fsSL "$TERMUX/$f" -o "$WORK/$pkg.deb"
   (cd "$WORK/termux" && ar x "../$pkg.deb" && tar -xf data.tar.* && rm -f data.tar.* control.tar.* debian-binary)
@@ -34,6 +34,13 @@ T=$WORK/termux/data/data/com.termux/files/usr
 cp -L "$T/bin/proot" "$FS/android/proot"
 cp -L "$T/libexec/proot/loader" "$FS/android/loader"
 cp -L "$T"/lib/libtalloc.so.2 "$FS/android/libtalloc.so.2"
+cp -L "$T"/lib/libandroid-shmem.so "$FS/android/libandroid-shmem.so"
+# Toda biblioteca que o PRoot pede precisa estar no pacote ou no próprio Android.
+for lib in $(readelf -d "$FS/android/proot" "$FS/android"/*.so | awk '/NEEDED/{print $5}' | tr -d '[]' | sort -u); do
+  case $lib in libc.so|libdl.so|libm.so|liblog.so) ;;
+    *) [ -e "$FS/android/$lib" ] || { echo "  FALTA biblioteca do PRoot: $lib"; exit 1; } ;;
+  esac
+done
 chmod 755 "$FS/android/proot" "$FS/android/loader"
 
 echo "== Verificação"
