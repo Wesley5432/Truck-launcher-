@@ -78,6 +78,9 @@ class SettingsActivity : Activity() {
             settings.allCores = it
         })
         col.addView(check("Mostrar contador de FPS", settings.showFps) { settings.showFps = it })
+        col.addView(check("Registro detalhado (para diagnóstico; deixa o jogo mais lento)", settings.verboseLog) {
+            settings.verboseLog = it
+        })
 
         col.addView(Button(this).apply {
             text = "Restaurar padrão do aparelho"; isAllCaps = false

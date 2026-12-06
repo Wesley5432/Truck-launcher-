@@ -138,6 +138,11 @@ class LogsActivity : Activity() {
                 appendLine("===== ${f.name}")
                 val lines = f.readLines()
                     .filterNot { it.contains("Error initializing native libdbus") || it.contains("Error initializing native libcups") }
+                // Linhas sobre a Steam e processos criados, de qualquer parte do registro.
+                val key = lines.filter { l ->
+                    listOf("steam", "CreateProcess", "ShellExecute", "exception").any { l.contains(it, ignoreCase = true) }
+                }.distinct().take(40)
+                if (key.isNotEmpty()) { appendLine("-- linhas-chave:"); key.forEach { appendLine(it.take(300)) }; appendLine("-- final:") }
                 if (lines.size > 40) appendLine("… (${lines.size - 40} linhas antes)")
                 lines.takeLast(40).forEach { appendLine(it.take(300)) }
                 appendLine()

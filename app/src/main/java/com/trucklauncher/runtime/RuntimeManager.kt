@@ -84,7 +84,8 @@ class RuntimeManager(private val context: Context, private val profile: Performa
         // /usr/lib/wine. Indicamos o lugar certo (e prepare() cria um atalho por garantia).
         "WINELOADER" to "/opt/wine/bin/wine",
         "WINEDLLPATH" to "/opt/wine/lib/wine",
-        "WINEDEBUG" to "fixme-all",          // só erros do Wine (fixme é ruído)
+        // Normal: só erros. Detalhado: DLLs carregadas, processos criados e exceções.
+        "WINEDEBUG" to if (profile.verboseLog) "fixme-all,+loaddll,+process,+seh" else "fixme-all",
         "WINEDLLOVERRIDES" to "d3d11,dxgi=n,b;winemenubuilder.exe=d",
         "WINEESYNC" to "0",
         "DXVK_CONFIG_FILE" to dxvkConf,
@@ -231,6 +232,8 @@ class RuntimeManager(private val context: Context, private val profile: Performa
         guest("/home/xuser/Documents").mkdirs()
         guest(dxvkConf).apply { parentFile?.mkdirs(); writeText(profile.dxvkConf()) }
         logDir.mkdirs()
+        // Sem isto o Wine reclama que não resolve o nome do aparelho.
+        guest("/etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost ip6-localhost\n")
         val wineLibLink = guest("/usr/lib/wine").toPath()
         if (!java.nio.file.Files.exists(wineLibLink, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             android.system.Os.symlink("/opt/wine/lib/wine", wineLibLink.toString())

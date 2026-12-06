@@ -18,6 +18,7 @@ data class PerformanceProfile(
     val cpuMask: String,         // máscara hexadecimal do taskset
     val box64Mode: Box64Mode,
     val showFps: Boolean,
+    val verboseLog: Boolean = false,
 ) {
     /** Opções do Box64. Quanto mais "seguro", mais lento. */
     val box64: Map<String, String>
@@ -70,6 +71,7 @@ data class PerformanceProfile(
                 cpuMask = if (s.allCores) "ff" else d.cpuMask,
                 box64Mode = s.box64Mode,
                 showFps = s.showFps,
+                verboseLog = s.verboseLog,
             )
         }
     }

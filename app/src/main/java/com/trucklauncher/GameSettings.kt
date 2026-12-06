@@ -24,6 +24,11 @@ class GameSettings(context: Context) {
     var showFps: Boolean
         get() = prefs.getBoolean("show_fps", true)
         set(v) = prefs.edit().putBoolean("show_fps", v).apply()
+    /** Registro detalhado do Wine (DLLs carregadas, processos abertos). Deixa mais lento. */
+    var verboseLog: Boolean
+        get() = prefs.getBoolean("verbose_log", false)
+        set(v) = prefs.edit().putBoolean("verbose_log", v).apply()
+
     var box64Mode: Box64Mode
         get() = runCatching { Box64Mode.valueOf(prefs.getString("box64_mode", null)!!) }
             .getOrDefault(Box64Mode.PERFORMANCE)
