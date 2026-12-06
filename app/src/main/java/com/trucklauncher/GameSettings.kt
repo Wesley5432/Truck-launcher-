@@ -29,7 +29,23 @@ class GameSettings(context: Context) {
             .getOrDefault(Box64Mode.PERFORMANCE)
         set(v) = prefs.edit().putString("box64_mode", v.name).apply()
 
-    fun reset() = prefs.edit().clear().apply()
+    // Calibração do volante (tela "Testar controles"), usada também no jogo.
+    var steeringMaxAngle: Float
+        get() = prefs.getFloat("steer_max", 35f)
+        set(v) = prefs.edit().putFloat("steer_max", v).apply()
+    var steeringInverted: Boolean
+        get() = prefs.getBoolean("steer_inverted", false)
+        set(v) = prefs.edit().putBoolean("steer_inverted", v).apply()
+    var steeringCenter: Float
+        get() = prefs.getFloat("steer_center", 0f)
+        set(v) = prefs.edit().putFloat("steer_center", v).apply()
+
+    /** Volta o desempenho ao padrão do aparelho (a calibração do volante é mantida). */
+    fun reset() {
+        val keep = Triple(steeringMaxAngle, steeringInverted, steeringCenter)
+        prefs.edit().clear().apply()
+        steeringMaxAngle = keep.first; steeringInverted = keep.second; steeringCenter = keep.third
+    }
 
     private fun intPref(key: String) = object : kotlin.properties.ReadWriteProperty<Any, Int?> {
         override fun getValue(thisRef: Any, property: kotlin.reflect.KProperty<*>): Int? =

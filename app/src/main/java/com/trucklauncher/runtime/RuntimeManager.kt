@@ -12,7 +12,7 @@ import java.io.File
  * ARM64. Assim os programas encontram /usr, /tmp etc. sem precisar de root.
  * O PRoot custa um pouco de desempenho; tirá-lo é uma otimização da fase 3.
  */
-class RuntimeManager(context: Context, private val profile: PerformanceProfile) {
+class RuntimeManager(private val context: Context, private val profile: PerformanceProfile) {
 
     val root = File(context.filesDir, "runtime/imagefs")
     val logDir = File(context.filesDir, "logs")
@@ -31,7 +31,22 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
     private val turnipIcd = "/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json"
     private val dxvkConf = "/etc/trucklauncher/dxvk.conf"
     val framebufferDir = "/tmp/fb"
-    val winePrefix = guest("/home/xuser/.wine")
+    /**
+     * O Windows interno fica FORA da pasta do ambiente: reinstalar o ambiente não o apaga.
+     * Dentro do Linux simulado ele aparece em /home/xuser/.wine.
+     */
+    val winePrefix = File(context.filesDir, "wineprefix")
+    private val oldPrefix = guest("/home/xuser/.wine")
+
+    /**
+     * "Documentos" do Windows (saves, perfis e config do jogo) ficam no armazenamento do
+     * celular: sobrevivem a reinstalar o ambiente e até a desinstalar o app.
+     */
+    val documentsDir: File by lazy {
+        val shared = File(android.os.Environment.getExternalStorageDirectory(), "TruckLauncher/Documentos")
+        if (shared.isDirectory || shared.mkdirs()) shared
+        else File(context.filesDir, "documentos").apply { mkdirs() }
+    }
 
     /** Arquivo da tela virtual, lido pelo app para desenhar na tela do celular. */
     val framebufferFile get() = File(guest(framebufferDir), "Xvfb_screen0")
@@ -96,6 +111,7 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
         val binds = listOf("/dev", "/proc", "/sys", "/storage", "/sdcard", "/system", "/vendor", "/apex")
             .filter { File(it).exists() }
             .flatMap { listOf("-b", it) } +
+            listOf("-b", "${winePrefix.path}:/home/xuser/.wine", "-b", "${documentsDir.path}:/home/xuser/Documents") +
             extraBinds.flatMap { (host, g) -> listOf("-b", "$host:$g") }
         val env = guestEnvironment().map { (k, v) -> "$k=$v" }
         return listOf("/system/bin/taskset", profile.cpuMask, proot.path, "--kill-on-exit", "--link2symlink") +
@@ -169,11 +185,14 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
 
     fun killWineCommand() = command(listOf(box64, wineserver, "-k"))
 
+    /** Pede ao jogo para fechar normalmente (como clicar no X), sem forçar. */
+    fun closeGameCommand() = command(listOf(box64, wine, "taskkill", "/IM", "eurotrucks2.exe"))
+
     /** Cria/atualiza o "Windows" interno (pasta do prefixo do Wine). */
     fun wineBootCommand() = command(listOf(box64, wine, "wineboot", "-u"))
 
     /** Registro que o próprio jogo grava dentro do Windows interno. */
-    val ets2GameLog get() = File(winePrefix, "drive_c/users/xuser/Documents/Euro Truck Simulator 2/game.log.txt")
+    val ets2GameLog get() = File(documentsDir, "Euro Truck Simulator 2/game.log.txt")
 
     val prefixReady get() = File(winePrefix, "system.reg").isFile
 
@@ -193,7 +212,36 @@ class RuntimeManager(context: Context, private val profile: PerformanceProfile) 
     /** Prepara pastas e arquivos de configuração antes de abrir o jogo. */
     fun prepare() {
         listOf("/tmp", framebufferDir, "/tmp/.X11-unix").forEach { guest(it).apply { mkdirs(); setWritable(true, false) } }
+        // Versões antigas guardavam o Windows interno dentro do ambiente: move para fora.
+        if (!winePrefix.exists() && File(oldPrefix, "system.reg").isFile) {
+            if (!oldPrefix.renameTo(winePrefix)) oldPrefix.copyRecursively(winePrefix)
+        }
+        winePrefix.mkdirs()
+        guest("/home/xuser/.wine").mkdirs()          // pontos de montagem
+        guest("/home/xuser/Documents").mkdirs()
         guest(dxvkConf).apply { parentFile?.mkdirs(); writeText(profile.dxvkConf()) }
         logDir.mkdirs()
+        linkDocuments()
     }
+
+    /**
+     * Faz o "Documentos" do usuário do Windows apontar para [documentsDir].
+     * Se já existir uma pasta real (prefixo antigo), o conteúdo é copiado antes.
+     */
+    fun linkDocuments() {
+        val docs = File(winePrefix, "drive_c/users/xuser/Documents")
+        if (!docs.parentFile!!.isDirectory) return             // prefixo ainda não criado
+        val path = docs.toPath()
+        if (java.nio.file.Files.isSymbolicLink(path)) {
+            if (java.nio.file.Files.readSymbolicLink(path).toString() == "/home/xuser/Documents") return
+            docs.delete()
+        } else if (docs.isDirectory) {
+            // Arquivo que já existe no destino é mantido (nunca sobrescreve um save).
+            val copied = docs.copyRecursively(documentsDir, overwrite = false) { _, _ -> OnErrorAction.SKIP }
+            if (!copied) return                                  // na dúvida, não apaga nada
+            docs.deleteRecursively()
+        }
+        android.system.Os.symlink("/home/xuser/Documents", docs.path)
+    }
+
 }

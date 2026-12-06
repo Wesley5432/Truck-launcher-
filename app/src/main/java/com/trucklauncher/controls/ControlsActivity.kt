@@ -27,13 +27,15 @@ class ControlsActivity : Activity() {
             controls.postInvalidateOnAnimation()
         }
         bridge = InputBridge(state)
+        val settings = com.trucklauncher.GameSettings(this)
+        steering.load(settings)
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(button("Centralizar volante") { steering.calibrate() })
-            addView(button("Inverter") { steering.inverted = !steering.inverted })
-            addView(button("Sensib. −") { steering.maxAngleDeg = (steering.maxAngleDeg + 5f).coerceAtMost(60f); toast() })
-            addView(button("Sensib. +") { steering.maxAngleDeg = (steering.maxAngleDeg - 5f).coerceAtLeast(15f); toast() })
+            addView(button("Centralizar volante") { steering.calibrate(); steering.save(settings) })
+            addView(button("Inverter") { steering.inverted = !steering.inverted; steering.save(settings) })
+            addView(button("Sensib. −") { steering.maxAngleDeg = (steering.maxAngleDeg + 5f).coerceAtMost(60f); steering.save(settings); toast() })
+            addView(button("Sensib. +") { steering.maxAngleDeg = (steering.maxAngleDeg - 5f).coerceAtLeast(15f); steering.save(settings); toast() })
         }
         val info = TextView(this).apply {
             setTextColor(Color.LTGRAY)

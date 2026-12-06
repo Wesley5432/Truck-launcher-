@@ -110,6 +110,7 @@ object GameSession {
             com.trucklauncher.AppLog.write(context, "wineboot terminou em ${(System.currentTimeMillis() - begin) / 1000}s")
             check(rm.prefixReady) { "Falha ao criar o Windows interno. Veja logs/wineboot.log" }
         }
+        rm.linkDocuments()
         report("Instalando DXVK…")
         rm.installDxvk()
         report("Abrindo o jogo…")
@@ -134,20 +135,35 @@ object GameSession {
         if (rm.ets2GameLog.isFile) rm.ets2GameLog.copyTo(File(rm.logDir, "ets2_game.log"), overwrite = true)
     }
 
+    /**
+     * Fecha com segurança: primeiro pede ao jogo para sair (dá tempo de salvar),
+     * só depois encerra o Wine e a tela virtual.
+     */
     fun stop(context: Context) {
         val rm = runtime
         if (xvfb == null && game == null) return
-        if (rm != null && game != null) {
-            runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor() }
+        val g = game
+        if (rm != null && g != null) {
+            if (g.isAlive) {
+                com.trucklauncher.AppLog.write(context, "Pedindo ao jogo para fechar normalmente…")
+                runCatching { spawn(context, rm, rm.closeGameCommand(), File(rm.logDir, "fechar.log")).waitFor(20, TimeUnit.SECONDS) }
+                if (!g.waitFor(25, TimeUnit.SECONDS)) {
+                    com.trucklauncher.AppLog.write(context, "O jogo não fechou em 25 s; encerrando à força.")
+                }
+            }
+            runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor(20, TimeUnit.SECONDS) }
         }
         game?.destroy(); xvfb?.destroy()
         game = null; xvfb = null
     }
 
-    private fun spawn(context: Context, rm: RuntimeManager, cmd: List<String>, log: File): Process =
-        ProcessBuilder(cmd)
+    /** Guarda o registro da tentativa anterior como "*.anterior.log" antes de sobrescrever. */
+    private fun spawn(context: Context, rm: RuntimeManager, cmd: List<String>, log: File): Process {
+        if (log.length() > 0) log.copyTo(File(log.parentFile, log.nameWithoutExtension + ".anterior.log"), overwrite = true)
+        return ProcessBuilder(cmd)
             .apply { environment().putAll(rm.hostEnvironment(context)) }
             .redirectErrorStream(true)
             .redirectOutput(log)
             .start()
+    }
 }

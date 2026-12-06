@@ -62,6 +62,7 @@ class GameActivity : Activity() {
         controls = TruckControlsView(this, state).apply { passThrough = true }
         @Suppress("DEPRECATION")
         steering = SteeringSensor(this, { windowManager.defaultDisplay.rotation }) { state.steering = it }
+            .apply { load(GameSettings(this@GameActivity)) }
 
         status = android.widget.TextView(this).apply {
             setTextColor(android.graphics.Color.LTGRAY); textSize = 14f; setPadding(32, 24, 32, 24)
@@ -171,7 +172,8 @@ class GameActivity : Activity() {
     @Deprecated("Activity sem AndroidX")
     override fun onBackPressed() {
         AlertDialog.Builder(this)
-            .setMessage("Fechar o jogo? O progresso não salvo será perdido.")
+            .setMessage("Fechar o jogo?\nO app pede ao jogo para sair normalmente (como o botão Sair), " +
+                "o que leva alguns segundos. Para garantir, salve pelo menu do jogo antes.")
             .setPositiveButton("Fechar") { _, _ -> finish() }
             .setNegativeButton("Continuar", null)
             .show()

@@ -109,7 +109,7 @@ class MainActivity : Activity() {
         }
         if (!installing) {
             runtimeText.text = runtime.status().describe() +
-                "\nOs componentes ficam em: ${runtime.root.path}"
+                "\nSaves e perfis do jogo: ${runtime.documentsDir.path}"
         }
         profileText.text = "Perfil: " + profile.describe()
     }
@@ -130,7 +130,7 @@ class MainActivity : Activity() {
 
     private fun applyPreset() {
         val (width, height) = gameResolution()
-        val file = Ets2Config.defaultLocation(runtime.winePrefix)
+        val file = Ets2Config.defaultLocation(runtime.documentsDir)
         val result = Ets2Config.apply(
             file,
             Ets2Config.mobilePreset(width, height),

@@ -38,6 +38,14 @@ class SteeringSensor(
     fun start() { sensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
     fun stop() = sensorManager.unregisterListener(this)
 
+    fun load(s: com.trucklauncher.GameSettings) {
+        maxAngleDeg = s.steeringMaxAngle; inverted = s.steeringInverted; centerOffsetDeg = s.steeringCenter
+    }
+
+    fun save(s: com.trucklauncher.GameSettings) {
+        s.steeringMaxAngle = maxAngleDeg; s.steeringInverted = inverted; s.steeringCenter = centerOffsetDeg
+    }
+
     /** Define a posição atual como "volante reto". */
     fun calibrate() { centerOffsetDeg = lastRawDeg }
 

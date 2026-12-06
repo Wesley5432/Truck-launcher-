@@ -31,8 +31,8 @@ object Ets2Config {
     }
 
     /** Caminho padrão dentro do prefixo do Wine. */
-    fun defaultLocation(winePrefix: File, user: String = "xuser"): File =
-        File(winePrefix, "drive_c/users/$user/Documents/Euro Truck Simulator 2/config.cfg")
+    fun defaultLocation(documentsDir: File): File =
+        File(documentsDir, "Euro Truck Simulator 2/config.cfg")
 
     /** [values] são gravadas sempre; [ifPresent] só substituem chaves que já existem. */
     fun apply(
