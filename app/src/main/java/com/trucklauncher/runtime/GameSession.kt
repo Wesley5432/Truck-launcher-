@@ -26,10 +26,36 @@ object GameSession {
         stop(context)
         check(rm.status().ready) { "Ambiente Windows incompleto:\n${rm.status().describe()}" }
         check(File(gameDir, "bin/win_x64/eurotrucks2.exe").isFile) { "Jogo não encontrado em ${gameDir.path}" }
+        killLeftovers(context, rm)
         rm.prepare()
-        rm.framebufferFile.delete()
         this.width = width; this.height = height; runtime = rm
+        try {
+            launch(context, rm, gameDir, width, height, report)
+        } catch (e: Throwable) {
+            // Não deixa Xvfb/Wine pela metade rodando: a próxima tentativa começaria travada.
+            stop(context)
+            killLeftovers(context, rm)
+            throw e
+        }
+    }
 
+    /**
+     * Encerra processos de tentativas anteriores (inclusive de quando o app foi fechado
+     * à força) e apaga a trava e o socket que o Xvfb deixa para trás.
+     */
+    fun killLeftovers(context: Context, rm: RuntimeManager) {
+        runCatching {
+            ProcessBuilder("/system/bin/pkill", "-9", "-f", rm.root.path).start().waitFor(5, TimeUnit.SECONDS)
+        }.onFailure { com.trucklauncher.AppLog.write(context, "pkill falhou: ${it.message}") }
+        Thread.sleep(300)
+        listOf("tmp/.X0-lock", "tmp/.X11-unix/X0").forEach { File(rm.root, it).delete() }
+        rm.framebufferFile.delete()
+    }
+
+    private fun launch(
+        context: Context, rm: RuntimeManager, gameDir: File, width: Int, height: Int,
+        report: (String) -> Unit,
+    ) {
         report("Iniciando a tela virtual…")
         xvfb = spawn(context, rm, rm.xvfbCommand(width, height), File(rm.logDir, "xvfb.log"))
         // Espera a tela virtual ficar pronta (arquivo do framebuffer criado).
@@ -57,6 +83,7 @@ object GameSession {
 
     fun stop(context: Context) {
         val rm = runtime
+        if (xvfb == null && game == null) return
         if (rm != null && game != null) {
             runCatching { spawn(context, rm, rm.killWineCommand(), File(rm.logDir, "encerrar.log")).waitFor() }
         }

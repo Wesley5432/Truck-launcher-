@@ -164,8 +164,12 @@ class MainActivity : Activity() {
         val uri = data?.data
         if (requestCode != REQUEST_RUNTIME || resultCode != RESULT_OK || uri == null) return
         installing = true
-        val target = runtime.root
+        val rm = runtime
+        val target = rm.root
         Thread {
+            // Processos de tentativas anteriores seguram arquivos do ambiente antigo.
+            GameSession.stop(applicationContext)
+            GameSession.killLeftovers(applicationContext, rm)
             val result = runCatching { contentResolver.openInputStream(uri)!! }.mapCatching { input ->
                 input.use {
                     RuntimeInstaller(target).install(it) { bytes, name ->
